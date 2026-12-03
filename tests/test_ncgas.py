@@ -1,5 +1,6 @@
 """Exercise the password flow against a synthetic portal using real HA helpers."""
 
+import os
 from asyncio import run
 from base64 import b64decode, b64encode
 from datetime import UTC, date, datetime
@@ -7,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 from shutil import copytree
 
-from aiohttp import ClientSession, web
+from aiohttp import ClientSession, TCPConnector, ThreadedResolver, web
 from aiohttp.test_utils import TestServer
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import (
@@ -15,10 +16,11 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
     load_der_public_key,
 )
-from homeassistant import config_entries
+from homeassistant import config_entries, loader
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry, entity_registry
 
 from custom_components.ncgas import api, config_flow, coordinator, readings
 
@@ -45,6 +47,9 @@ def _public_key(key):
 
 
 def test_password_flow_and_sensor_setup(monkeypatch, tmp_path):
+    if os.name == "nt":
+        monkeypatch.setattr(os, "fchmod", lambda _fd, _mode: None, raising=False)
+
     async def scenario():
         copytree(Path(api.__file__).parent, tmp_path / "custom_components" / "ncgas")
         private_key = rsa.generate_private_key(65537, 1024)
@@ -130,7 +135,11 @@ def test_password_flow_and_sensor_setup(monkeypatch, tmp_path):
 
         app = web.Application()
         app.router.add_route("*", "/{path:.*}", portal)
-        async with TestServer(app) as server, ClientSession() as session:
+        connector = TCPConnector(resolver=ThreadedResolver())
+        async with (
+            TestServer(app) as server,
+            ClientSession(connector=connector) as session,
+        ):
             monkeypatch.setattr(api, "ORIGIN", str(server.make_url("/")).rstrip("/"))
             monkeypatch.setattr(
                 config_flow, "async_get_clientsession", lambda _: session
@@ -139,9 +148,12 @@ def test_password_flow_and_sensor_setup(monkeypatch, tmp_path):
                 coordinator, "async_get_clientsession", lambda _: session
             )
             hass = HomeAssistant(str(tmp_path))
+            loader.async_setup(hass)
             hass.config_entries = config_entries.ConfigEntries(hass, {})
             try:
                 await hass.config_entries.async_initialize()
+                await device_registry.async_load(hass)
+                await entity_registry.async_load(hass)
                 form = await hass.config_entries.flow.async_init(
                     "ncgas", context={"source": config_entries.SOURCE_USER}
                 )

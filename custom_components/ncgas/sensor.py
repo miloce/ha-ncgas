@@ -1,5 +1,9 @@
 """Billing and gas usage sensors for bound Nanchang Gas accounts."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -9,7 +13,6 @@ from homeassistant.components.sensor import (
 from homeassistant.const import UnitOfVolume
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import NcGasConfigEntry
@@ -83,7 +86,7 @@ DESCRIPTIONS = (
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: NcGasConfigEntry,
-    async_add_entities: AddConfigEntryEntitiesCallback,
+    async_add_entities: Callable[[list[NcGasSensor]], None],
 ) -> None:
     """Expose the measurements returned for each bound account."""
     coordinator = entry.runtime_data
