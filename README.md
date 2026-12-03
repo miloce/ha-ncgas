@@ -1,5 +1,7 @@
 # 南昌燃气 Home Assistant 集成
 
+<img src="custom_components/ncgas/brand/logo.png" width="160" alt="南昌燃气">
+
 使用[南昌燃气微网厅](https://ncgas.qjcode.com/)的**手机号和密码**登录，自动发现该账号已绑定的南昌燃气户号，每个户号对应一个 Home Assistant 设备。集成每小时读取一次账单和用量。
 
 ## 安装
