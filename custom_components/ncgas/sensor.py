@@ -20,8 +20,6 @@ from .const import DOMAIN
 from .coordinator import NcGasCoordinator
 from .readings import Reading
 
-PRICE_UNIT = f"CNY/{UnitOfVolume.CUBIC_METERS}"
-
 DESCRIPTIONS = (
     SensorEntityDescription(
         key="balance",
@@ -40,29 +38,6 @@ DESCRIPTIONS = (
         translation_key="bill_amount",
         device_class=SensorDeviceClass.MONETARY,
         native_unit_of_measurement="CNY",
-    ),
-    SensorEntityDescription(
-        key="bill_gas_charge",
-        translation_key="bill_gas_charge",
-        device_class=SensorDeviceClass.MONETARY,
-        native_unit_of_measurement="CNY",
-    ),
-    SensorEntityDescription(
-        key="bill_average_price",
-        translation_key="bill_average_price",
-        native_unit_of_measurement=PRICE_UNIT,
-        suggested_display_precision=4,
-        icon="mdi:cash",
-    ),
-    *(
-        SensorEntityDescription(
-            key=key,
-            translation_key=key,
-            native_unit_of_measurement=PRICE_UNIT,
-            suggested_display_precision=2,
-            icon="mdi:cash",
-        )
-        for key in ("tier_1_price", "tier_2_price", "tier_3_price")
     ),
     SensorEntityDescription(
         key="bill_date",
@@ -92,6 +67,20 @@ DESCRIPTIONS = (
         translation_key="yesterday_usage",
         native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
         icon="mdi:fire",
+    ),
+    SensorEntityDescription(
+        key="estimated_month_cost",
+        translation_key="estimated_month_cost",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement="CNY",
+        suggested_display_precision=2,
+    ),
+    SensorEntityDescription(
+        key="estimated_year_cost",
+        translation_key="estimated_year_cost",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement="CNY",
+        suggested_display_precision=2,
     ),
     SensorEntityDescription(
         key="meter_total",

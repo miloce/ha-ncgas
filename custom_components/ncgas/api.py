@@ -248,6 +248,21 @@ class NcGasClient:
             "POST", "/api/micro/bill/arrearage", {"consNo": number}, encrypted=True
         )
 
+    async def monthly_meter_usage(self, number: str, year: int) -> list[dict]:
+        """Read monthly amounts used as inputs for the cost estimate."""
+        try:
+            rows = await self.meter(
+                "gasMonthConsumptionList",
+                number,
+                startTime=f"{year}-01-01 00:00:00",
+                endTime=f"{year}-12-31 23:59:59",
+            )
+        except SessionExpired:
+            raise
+        except PortalError:
+            return []
+        return rows if isinstance(rows, list) else []
+
     async def meter(self, endpoint: str, number: str, **parameters: str) -> Any:
         """Read a bound meter through the authenticated business session."""
         return await self._request(

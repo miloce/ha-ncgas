@@ -63,6 +63,7 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
         logins = 0
         expire_next = False
         calls = []
+        today = datetime.now(readings.PORTAL_TIMEZONE).date()
 
         async def portal(request):
             nonlocal client_key, logins, expire_next
@@ -141,15 +142,23 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                         "obj": "true" if body["consNo"] == ACCOUNT else "false",
                     }
                 )
+            elif path == "/ncgasApi/nbMeter/gasMonthConsumptionList":
+                assert body == {
+                    "consNo": ACCOUNT,
+                    "startTime": f"{today.year}-01-01 00:00:00",
+                    "endTime": f"{today.year}-12-31 23:59:59",
+                }
+                amounts = {f"m{month:02}": "0" for month in range(1, 13)}
+                obj = [{"myear": str(today.year), **amounts, "m01": "418"}]
+                return web.json_response({"success": True, "obj": obj})
             else:
                 assert path == "/ncgasApi/nbMeter/gasDayConsumptionList"
                 assert body["consNo"] == ACCOUNT
-                today = datetime.now(readings.PORTAL_TIMEZONE).date()
                 obj = [
                     {
                         "lastMeterReadDate": str(today),
                         "meterReadDate": f"{today} 06:00:00",
-                        "gasConsumption": "0",
+                        "gasConsumption": "5",
                         "thisReadNum": "25.2",
                     }
                 ]
@@ -200,19 +209,19 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                 assert values["balance"] == Decimal("56.00")
                 assert values["arrears"] == Decimal("3.22")
                 assert values["bill_amount"] == Decimal("21.00")
-                assert values["bill_gas_charge"] == Decimal("20.22")
-                assert values["bill_average_price"] == Decimal("3.37")
                 assert values["bill_date"] == date(2026, 12, 1)
                 assert values["meter_total"] == Decimal("25.2")
                 assert values["meter_balance"] == Decimal("68.00")
-                assert values["month_usage"] == 0
+                assert values["month_usage"] == 5
+                month_cost = Decimal("16.05" if today.month == 1 else "17.01")
+                year_cost = Decimal("16.05" if today.month == 1 else "1358.79")
                 assert values["yesterday_usage"] is None
                 assert set(poller.data) == {ACCOUNT, SECOND_ACCOUNT}
                 devices = device_registry.async_get(hass)
                 entities = entity_registry.async_get(hass)
                 for number, balance, count in (
-                    (ACCOUNT, "56.00", 15),
-                    (SECOND_ACCOUNT, "92.00", 10),
+                    (ACCOUNT, "56.00", 12),
+                    (SECOND_ACCOUNT, "92.00", 5),
                 ):
                     device = devices.async_get_device(identifiers={("ncgas", number)})
                     assert device is not None
@@ -233,21 +242,23 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                     assert Decimal(
                         hass.states.get(balance_sensor.entity_id).state
                     ) == Decimal(balance)
-                    for key, expected in (
-                        ("tier_1_price", "3.21"),
-                        ("tier_2_price", "3.53"),
-                        ("tier_3_price", "4.17"),
-                        ("bill_average_price", "3.37"),
-                    ):
-                        sensor = next(
-                            sensor
-                            for sensor in sensors
-                            if sensor.unique_id == f"{number}_{key}"
+                for key, expected in (
+                    ("estimated_month_cost", month_cost),
+                    ("estimated_year_cost", year_cost),
+                ):
+                    entity_id = entities.async_get_entity_id(
+                        "sensor", "ncgas", f"{ACCOUNT}_{key}"
+                    )
+                    state = hass.states.get(entity_id)
+                    assert state.attributes["unit_of_measurement"] == "CNY"
+                    assert Decimal(state.state) == expected
+                    assert (
+                        entities.async_get_entity_id(
+                            "sensor", "ncgas", f"{SECOND_ACCOUNT}_{key}"
                         )
-                        state = hass.states.get(sensor.entity_id)
-                        assert state.attributes["unit_of_measurement"] == "CNY/m³"
-                        assert Decimal(state.state) == Decimal(expected)
-                assert len(hass.states.async_all("sensor")) == 25
+                        is None
+                    )
+                assert len(hass.states.async_all("sensor")) == 17
                 assert logins == 2
 
                 expire_next = True
@@ -285,15 +296,22 @@ def test_meter_assigns_usage_to_interval_start_at_month_boundary():
     assert result["meter_read_at"] == datetime(2026, 12, 1, 16, tzinfo=UTC)
 
 
-def test_average_bill_price_requires_positive_usage_and_a_gas_charge():
-    for bill_fields in ({"gasNum": "0", "gasAmt": "0"}, {"gasNum": "4.5"}):
-        result = readings.bill_readings(
-            {
-                "resConsFee": {},
-                "resBillInfos": [
-                    {"readMeterDate": "2026-12-01", "totalAmt": "9.99", **bill_fields}
-                ],
-            }
-        )
-        assert result["bill_amount"] == Decimal("9.99")
-        assert result["bill_average_price"] is None
+def test_estimated_costs_split_consumption_across_both_tier_limits():
+    assert readings.estimated_costs(
+        Decimal(260), [{"myear": "2026", "m01": "410"}], date(2026, 2, 20)
+    ) == {
+        "estimated_month_cost": Decimal("921.00"),
+        "estimated_year_cost": Decimal("2237.10"),
+    }
+
+
+def test_estimated_costs_reset_in_january_and_require_reported_usage():
+    assert readings.estimated_costs(
+        Decimal(5), [{"myear": "2026", "m12": "700"}], date(2027, 1, 8)
+    ) == {
+        "estimated_month_cost": Decimal("16.05"),
+        "estimated_year_cost": Decimal("16.05"),
+    }
+    unknown = {"estimated_month_cost": None, "estimated_year_cost": None}
+    assert readings.estimated_costs(Decimal(5), [], date(2027, 2, 8)) == unknown
+    assert readings.estimated_costs(None, [], date(2027, 1, 8)) == unknown

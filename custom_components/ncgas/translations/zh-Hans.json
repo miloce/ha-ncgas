@@ -28,16 +28,13 @@
       "balance": {"name": "账单结算余额"},
       "arrears": {"name": "累计欠费"},
       "bill_amount": {"name": "最近账单金额"},
-      "bill_gas_charge": {"name": "最近账单燃气费"},
-      "bill_average_price": {"name": "最近账单平均气价"},
-      "tier_1_price": {"name": "居民公示一档气价"},
-      "tier_2_price": {"name": "居民公示二档气价"},
-      "tier_3_price": {"name": "居民公示三档气价"},
       "bill_date": {"name": "最近账单抄表日期"},
       "bill_usage": {"name": "最近账单用气量"},
       "meter_balance": {"name": "智能表余额"},
       "month_usage": {"name": "本月用气量"},
       "yesterday_usage": {"name": "昨日用气量"},
+      "estimated_month_cost": {"name": "本月预估燃气费"},
+      "estimated_year_cost": {"name": "本年预估燃气费"},
       "meter_total": {"name": "燃气表累计读数"},
       "meter_read_at": {"name": "燃气表抄表时间"}
     }
