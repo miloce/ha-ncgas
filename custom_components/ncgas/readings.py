@@ -42,7 +42,15 @@ def bill_readings(bill: dict) -> dict[str, Reading]:
         if None not in totals
         else None
     )
-    readings = {"balance": _number(summary.get("lastBalance")), "arrears": arrears}
+    # Published reference rates for standard residential service.
+    # https://www.ncgas.com.cn/fwyew/4.html
+    readings = {
+        "balance": _number(summary.get("lastBalance")),
+        "arrears": arrears,
+        "tier_1_price": Decimal("3.21"),
+        "tier_2_price": Decimal("3.53"),
+        "tier_3_price": Decimal("4.17"),
+    }
     dated = [
         (when, row)
         for row in bill.get("resBillInfos") or []
@@ -50,10 +58,19 @@ def bill_readings(bill: dict) -> dict[str, Reading]:
     ]
     if dated:
         when, latest = max(dated, key=lambda item: item[0])
+        usage = _number(latest.get("gasNum"))
+        gas_charge = _number(latest.get("gasAmt"))
+        average_price = (
+            (gas_charge / usage).quantize(Decimal("0.0001"))
+            if gas_charge is not None and usage is not None and usage > 0
+            else None
+        )
         readings.update(
             bill_date=when,
             bill_amount=_number(latest.get("totalAmt")),
-            bill_usage=_number(latest.get("gasNum")),
+            bill_usage=usage,
+            bill_gas_charge=gas_charge,
+            bill_average_price=average_price,
         )
     return readings
 

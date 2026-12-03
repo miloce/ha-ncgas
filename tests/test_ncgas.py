@@ -36,7 +36,12 @@ BILL = {
     },
     "resBillInfos": [
         {"readMeterDate": "2026-11-01", "totalAmt": "12.10", "gasNum": "4.1"},
-        {"readMeterDate": "2026-12-01", "totalAmt": "18.00", "gasNum": "6.0"},
+        {
+            "readMeterDate": "2026-12-01",
+            "totalAmt": "21.00",
+            "gasNum": "6.0",
+            "gasAmt": "20.22",
+        },
     ],
 }
 
@@ -194,7 +199,9 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                 values = poller.data[ACCOUNT]
                 assert values["balance"] == Decimal("56.00")
                 assert values["arrears"] == Decimal("3.22")
-                assert values["bill_amount"] == Decimal("18.00")
+                assert values["bill_amount"] == Decimal("21.00")
+                assert values["bill_gas_charge"] == Decimal("20.22")
+                assert values["bill_average_price"] == Decimal("3.37")
                 assert values["bill_date"] == date(2026, 12, 1)
                 assert values["meter_total"] == Decimal("25.2")
                 assert values["meter_balance"] == Decimal("68.00")
@@ -204,8 +211,8 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                 devices = device_registry.async_get(hass)
                 entities = entity_registry.async_get(hass)
                 for number, balance, count in (
-                    (ACCOUNT, "56.00", 10),
-                    (SECOND_ACCOUNT, "92.00", 5),
+                    (ACCOUNT, "56.00", 15),
+                    (SECOND_ACCOUNT, "92.00", 10),
                 ):
                     device = devices.async_get_device(identifiers={("ncgas", number)})
                     assert device is not None
@@ -226,7 +233,21 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                     assert Decimal(
                         hass.states.get(balance_sensor.entity_id).state
                     ) == Decimal(balance)
-                assert len(hass.states.async_all("sensor")) == 15
+                    for key, expected in (
+                        ("tier_1_price", "3.21"),
+                        ("tier_2_price", "3.53"),
+                        ("tier_3_price", "4.17"),
+                        ("bill_average_price", "3.37"),
+                    ):
+                        sensor = next(
+                            sensor
+                            for sensor in sensors
+                            if sensor.unique_id == f"{number}_{key}"
+                        )
+                        state = hass.states.get(sensor.entity_id)
+                        assert state.attributes["unit_of_measurement"] == "CNY/m³"
+                        assert Decimal(state.state) == Decimal(expected)
+                assert len(hass.states.async_all("sensor")) == 25
                 assert logins == 2
 
                 expire_next = True
@@ -262,3 +283,17 @@ def test_meter_assigns_usage_to_interval_start_at_month_boundary():
     assert result["month_usage"] == 0
     assert result["yesterday_usage"] == Decimal("1.5")
     assert result["meter_read_at"] == datetime(2026, 12, 1, 16, tzinfo=UTC)
+
+
+def test_average_bill_price_requires_positive_usage_and_a_gas_charge():
+    for bill_fields in ({"gasNum": "0", "gasAmt": "0"}, {"gasNum": "4.5"}):
+        result = readings.bill_readings(
+            {
+                "resConsFee": {},
+                "resBillInfos": [
+                    {"readMeterDate": "2026-12-01", "totalAmt": "9.99", **bill_fields}
+                ],
+            }
+        )
+        assert result["bill_amount"] == Decimal("9.99")
+        assert result["bill_average_price"] is None
