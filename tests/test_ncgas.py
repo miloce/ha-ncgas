@@ -26,6 +26,7 @@ from custom_components.ncgas import api, config_flow, coordinator, readings
 
 LOGIN = {CONF_USERNAME: "13900000000", CONF_PASSWORD: "test-only-password"}
 ACCOUNT = "00000001"
+SECOND_ACCOUNT = "00000002"
 BILL = {
     "resConsFee": {
         "lastBalance": "56.00",
@@ -46,7 +47,7 @@ def _public_key(key):
     ).decode()
 
 
-def test_password_flow_and_sensor_setup(monkeypatch, tmp_path):
+def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
     if os.name == "nt":
         monkeypatch.setattr(os, "fchmod", lambda _fd, _mode: None, raising=False)
 
@@ -103,19 +104,38 @@ def test_password_flow_and_sensor_setup(monkeypatch, tmp_path):
                             {"consNo": ACCOUNT, "domainId": 30},
                             {"consNo": "other-region", "domainId": 12},
                         ]
-                    }
+                    },
+                    {
+                        "datas": [
+                            {"consNo": ACCOUNT, "domainId": 30},
+                            {"consNo": SECOND_ACCOUNT, "domainId": 30},
+                        ]
+                    },
                 ]
             elif path == "/api/micro/bill/ncBill":
                 assert request.headers["token"] == "test-authenticated-token"
-                assert api.decrypt_payload(body, session) == {"consNo": ACCOUNT}
-                obj = BILL
+                number = api.decrypt_payload(body, session)["consNo"]
+                assert number in {ACCOUNT, SECOND_ACCOUNT}
+                obj = (
+                    BILL
+                    if number == ACCOUNT
+                    else {
+                        "resConsFee": {"lastBalance": "92.00"},
+                        "resBillInfos": BILL["resBillInfos"],
+                    }
+                )
             elif path == "/api/micro/bill/arrearage":
                 assert api.decrypt_payload(body, session) == {"consNo": ACCOUNT}
                 obj = {"zlj": "68.00"}
             elif path == "/ncgasApi/nbMeter/isNbMeter":
-                assert body["consNo"] == ACCOUNT
+                assert body["consNo"] in {ACCOUNT, SECOND_ACCOUNT}
                 assert request.headers["busyToken"] == "test-business-token"
-                return web.json_response({"success": True, "obj": "true"})
+                return web.json_response(
+                    {
+                        "success": True,
+                        "obj": "true" if body["consNo"] == ACCOUNT else "false",
+                    }
+                )
             else:
                 assert path == "/ncgasApi/nbMeter/gasDayConsumptionList"
                 assert body["consNo"] == ACCOUNT
@@ -180,14 +200,40 @@ def test_password_flow_and_sensor_setup(monkeypatch, tmp_path):
                 assert values["meter_balance"] == Decimal("68.00")
                 assert values["month_usage"] == 0
                 assert values["yesterday_usage"] is None
-                assert len(hass.states.async_all("sensor")) == 10
+                assert set(poller.data) == {ACCOUNT, SECOND_ACCOUNT}
+                devices = device_registry.async_get(hass)
+                entities = entity_registry.async_get(hass)
+                for number, balance, count in (
+                    (ACCOUNT, "56.00", 10),
+                    (SECOND_ACCOUNT, "92.00", 5),
+                ):
+                    device = devices.async_get_device(identifiers={("ncgas", number)})
+                    assert device is not None
+                    assert device.config_entries == {entry.entry_id}
+                    assert device.name == f"南昌燃气 {number}"
+                    sensors = entity_registry.async_entries_for_device(
+                        entities, device.id
+                    )
+                    assert len(sensors) == count
+                    assert all(
+                        sensor.unique_id.startswith(f"{number}_") for sensor in sensors
+                    )
+                    balance_sensor = next(
+                        sensor
+                        for sensor in sensors
+                        if sensor.unique_id == f"{number}_balance"
+                    )
+                    assert Decimal(
+                        hass.states.get(balance_sensor.entity_id).state
+                    ) == Decimal(balance)
+                assert len(hass.states.async_all("sensor")) == 15
                 assert logins == 2
 
                 expire_next = True
                 await poller.async_refresh()
                 assert poller.last_update_success
                 assert logins == 3
-                assert calls.count("/api/micro/bill/ncBill") == 2
+                assert calls.count("/api/micro/bill/ncBill") == 4
                 assert await hass.config_entries.async_unload(entry.entry_id)
             finally:
                 await hass.async_stop(force=True)
