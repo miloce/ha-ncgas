@@ -1,4 +1,4 @@
-"""Billing and gas usage sensors for bound Nanchang Gas accounts."""
+"""Smart-meter readings and estimated gas costs for Nanchang Gas."""
 
 from __future__ import annotations
 
@@ -21,35 +21,6 @@ from .coordinator import NcGasCoordinator
 from .readings import Reading
 
 DESCRIPTIONS = (
-    SensorEntityDescription(
-        key="balance",
-        translation_key="balance",
-        device_class=SensorDeviceClass.MONETARY,
-        native_unit_of_measurement="CNY",
-    ),
-    SensorEntityDescription(
-        key="arrears",
-        translation_key="arrears",
-        device_class=SensorDeviceClass.MONETARY,
-        native_unit_of_measurement="CNY",
-    ),
-    SensorEntityDescription(
-        key="bill_amount",
-        translation_key="bill_amount",
-        device_class=SensorDeviceClass.MONETARY,
-        native_unit_of_measurement="CNY",
-    ),
-    SensorEntityDescription(
-        key="bill_date",
-        translation_key="bill_date",
-        device_class=SensorDeviceClass.DATE,
-    ),
-    SensorEntityDescription(
-        key="bill_usage",
-        translation_key="bill_usage",
-        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
-        icon="mdi:fire",
-    ),
     SensorEntityDescription(
         key="meter_balance",
         translation_key="meter_balance",
@@ -90,11 +61,6 @@ DESCRIPTIONS = (
         state_class=SensorStateClass.TOTAL_INCREASING,
     ),
     SensorEntityDescription(
-        key="meter_read_date",
-        translation_key="meter_read_date",
-        device_class=SensorDeviceClass.DATE,
-    ),
-    SensorEntityDescription(
         key="meter_read_at",
         translation_key="meter_read_at",
         device_class=SensorDeviceClass.TIMESTAMP,
@@ -128,7 +94,7 @@ async def async_setup_entry(
 
 
 class NcGasSensor(CoordinatorEntity[NcGasCoordinator], SensorEntity):
-    """A billing or consumption value for one gas account."""
+    """A smart-meter reading or cost estimate for one gas account."""
 
     _attr_has_entity_name = True
 

@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import padding as rsa_padding
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from .readings import Reading, read_account
+from .readings import Reading, read_smart_meter
 
 ORIGIN = "https://ncgas.qjcode.com"
 TIMEOUT = ClientTimeout(total=20)
@@ -215,9 +215,19 @@ class NcGasClient:
             await self._login()
         return await self._account_numbers()
 
+    async def _smart_meter_numbers(self) -> list[str]:
+        numbers = []
+        for number in sorted(await self._prepare()):
+            meter_type = str(await self.meter("isNbMeter", number)).lower()
+            if meter_type == "true":
+                numbers.append(number)
+            elif meter_type != "false":
+                raise PortalError("Invalid smart meter type response")
+        return numbers
+
     async def validate(self) -> bool:
-        """Check login and discover the account's own bound gas numbers."""
-        return bool(await self._prepare())
+        """Check login and discover the account's bound NB smart meters."""
+        return bool(await self._smart_meter_numbers())
 
     async def fetch(self) -> dict[str, dict[str, Reading]]:
         """Read the bound accounts, renewing an expired login once."""
@@ -228,37 +238,18 @@ class NcGasClient:
             return await self._fetch()
 
     async def _fetch(self) -> dict[str, dict[str, Reading]]:
-        numbers = await self._prepare()
+        numbers = await self._smart_meter_numbers()
         try:
-            return {
-                number: await read_account(self, number) for number in sorted(numbers)
-            }
+            return {number: await read_smart_meter(self, number) for number in numbers}
         except (KeyError, TypeError, ValueError, AttributeError) as err:
-            raise PortalError("Invalid billing or meter response") from err
-
-    async def bill(self, number: str) -> Any:
-        """Get the settlement summary and billing history for a bound account."""
-        return await self._request(
-            "POST", "/api/micro/bill/ncBill", {"consNo": number}, encrypted=True
-        )
+            raise PortalError("Invalid smart meter response") from err
 
     async def meter_balance(self, number: str) -> Any:
-        """Get the balance shown on the smart meter usage page."""
-        return await self._request(
+        """Read the NB smart-meter balance field used by the usage page."""
+        summary = await self._request(
             "POST", "/api/micro/bill/arrearage", {"consNo": number}, encrypted=True
         )
-
-    async def last_meter_reading(self, number: str) -> dict:
-        """Read the last registered reading for a manually read meter."""
-        try:
-            reading = await self._request(
-                "POST", "/api/readMeter/lastNum", {"consNo": number}, encrypted=True
-            )
-        except SessionExpired:
-            raise
-        except PortalError:
-            return {}
-        return reading if isinstance(reading, dict) else {}
+        return summary.get("zlj")
 
     async def monthly_meter_usage(self, number: str, year: int) -> list[dict]:
         """Read monthly amounts used as inputs for the cost estimate."""

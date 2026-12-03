@@ -1,4 +1,4 @@
-"""Map the customer portal's billing and metering responses to sensor values."""
+"""Map NB smart-meter measurements to sensor values."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from .api import NcGasClient
 
 PORTAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
-type Reading = Decimal | date | datetime | None
+type Reading = Decimal | datetime | None
 
 
 def _number(value: object) -> Decimal | None:
@@ -30,37 +30,9 @@ def _date(value: object) -> date | None:
         return None
 
 
-def bill_readings(bill: dict) -> dict[str, Reading]:
-    """Keep settlement figures separate from smart-meter data."""
-    summary = bill["resConsFee"]
-    totals = [
-        _number(summary.get(key) or 0)
-        for key in ("amt", "totalRcvblPenalty", "otherFee")
-    ]
-    arrears = (
-        sum((total for total in totals if total is not None), Decimal(0))
-        if None not in totals
-        else None
-    )
-    readings = {"balance": _number(summary.get("lastBalance")), "arrears": arrears}
-    dated = [
-        (when, row)
-        for row in bill.get("resBillInfos") or []
-        if (when := _date(row.get("readMeterDate"))) is not None
-    ]
-    if dated:
-        when, latest = max(dated, key=lambda item: item[0])
-        readings.update(
-            bill_date=when,
-            bill_amount=_number(latest.get("totalAmt")),
-            bill_usage=_number(latest.get("gasNum")),
-        )
-    return readings
-
-
 def meter_readings(rows: list[dict], today: date) -> dict[str, Reading]:
     """Use the beginning of each reading interval as the consumption date."""
-    readings: dict[str, Reading] = {}
+    readings: dict[str, Reading] = {"meter_total": None, "meter_read_at": None}
     usage: dict[date, Decimal] = {}
     latest: datetime | None = None
     for row in rows:
@@ -137,19 +109,9 @@ def estimated_costs(
     }
 
 
-async def read_account(client: NcGasClient, number: str) -> dict[str, Reading]:
-    """Read settlement figures and, for NB meters, recent consumption."""
-    readings = bill_readings(await client.bill(number))
-    is_nb_meter = await client.meter("isNbMeter", number)
-    if str(is_nb_meter).lower() not in {"true", "false"}:
-        raise ValueError("Invalid meter type")
-    if str(is_nb_meter).lower() == "false":
-        latest = await client.last_meter_reading(number)
-        readings["meter_total"] = _number(latest.get("lastMrNum"))
-        readings["meter_read_date"] = _date(latest.get("lastMrDate"))
-        return readings
-    meter_balance = await client.meter_balance(number)
-    readings["meter_balance"] = _number(meter_balance.get("zlj"))
+async def read_smart_meter(client: NcGasClient, number: str) -> dict[str, Reading]:
+    """Read an NB smart meter and estimate costs from the reported usage."""
+    readings = {"meter_balance": _number(await client.meter_balance(number))}
     today = datetime.now(PORTAL_TIMEZONE).date()
     previous_month = today.replace(day=1) - timedelta(days=1)
     rows_by_interval = {}

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Sign in to Nanchang Gas",
-        "description": "Enter your Nanchang Gas portal credentials. Linked gas accounts are discovered automatically.",
+        "description": "Enter your Nanchang Gas portal credentials. Linked NB smart gas meters are discovered automatically.",
         "data": {"username": "Mobile number", "password": "Password"}
       },
       "reauth_confirm": {
@@ -15,7 +15,7 @@
     "error": {
       "invalid_auth": "The Nanchang Gas portal refused the sign-in. Check your mobile number and password.",
       "cannot_connect": "The request to the Nanchang Gas portal could not be completed. Please try again.",
-      "no_accounts": "Link a Nanchang Gas account to this mobile number in the portal first."
+      "no_accounts": "Link an NB smart gas meter to this mobile number in the portal first."
     },
     "abort": {
       "already_configured": "This login is already configured.",
@@ -25,18 +25,12 @@
   },
   "entity": {
     "sensor": {
-      "balance": {"name": "Statement balance"},
-      "arrears": {"name": "Outstanding amount"},
-      "bill_amount": {"name": "Latest bill amount"},
-      "bill_date": {"name": "Latest bill reading date"},
-      "bill_usage": {"name": "Latest billed gas usage"},
       "meter_balance": {"name": "Smart meter balance"},
       "month_usage": {"name": "Gas usage this month"},
       "yesterday_usage": {"name": "Gas usage yesterday"},
       "estimated_month_cost": {"name": "Estimated gas cost this month"},
       "estimated_year_cost": {"name": "Estimated gas cost this year"},
       "meter_total": {"name": "Cumulative gas meter reading"},
-      "meter_read_date": {"name": "Last registered meter reading date"},
       "meter_read_at": {"name": "Last gas meter reading time"}
     }
   }

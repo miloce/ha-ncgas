@@ -27,23 +27,8 @@ from custom_components.ncgas import api, config_flow, coordinator, readings
 LOGIN = {CONF_USERNAME: "13900000000", CONF_PASSWORD: "test-only-password"}
 ACCOUNT = "00000001"
 SECOND_ACCOUNT = "00000002"
-BILL = {
-    "resConsFee": {
-        "lastBalance": "56.00",
-        "amt": "3.1",
-        "totalRcvblPenalty": "0.02",
-        "otherFee": "0.10",
-    },
-    "resBillInfos": [
-        {"readMeterDate": "2026-11-01", "totalAmt": "12.10", "gasNum": "4.1"},
-        {
-            "readMeterDate": "2026-12-01",
-            "totalAmt": "21.00",
-            "gasNum": "6.0",
-            "gasAmt": "20.22",
-        },
-    ],
-}
+REGULAR_ACCOUNT = "00000003"
+SENSOR_COUNT = 7
 
 
 def _public_key(key):
@@ -64,6 +49,11 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
         expire_next = False
         calls = []
         today = datetime.now(readings.PORTAL_TIMEZONE).date()
+        monthly = {f"m{month:02}": "0" for month in range(1, 13)}
+        meters = {
+            ACCOUNT: {"balance": "68.00", "usage": "5", "total": "25.2"},
+            SECOND_ACCOUNT: {"balance": "92.00", "usage": "2", "total": "412.8"},
+        }
 
         async def portal(request):
             nonlocal client_key, logins, expire_next
@@ -115,55 +105,45 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                         "datas": [
                             {"consNo": ACCOUNT, "domainId": 30},
                             {"consNo": SECOND_ACCOUNT, "domainId": 30},
+                            {"consNo": REGULAR_ACCOUNT, "domainId": 30},
                         ]
                     },
                 ]
-            elif path == "/api/micro/bill/ncBill":
-                assert request.headers["token"] == "test-authenticated-token"
-                number = api.decrypt_payload(body, session)["consNo"]
-                assert number in {ACCOUNT, SECOND_ACCOUNT}
-                obj = (
-                    BILL
-                    if number == ACCOUNT
-                    else {
-                        "resConsFee": {"lastBalance": "92.00"},
-                        "resBillInfos": BILL["resBillInfos"],
-                    }
-                )
-            elif path == "/api/readMeter/lastNum":
-                assert request.headers["token"] == "test-authenticated-token"
-                assert api.decrypt_payload(body, session) == {"consNo": SECOND_ACCOUNT}
-                obj = {"lastMrNum": "412.8", "lastMrDate": "2026-11-23"}
             elif path == "/api/micro/bill/arrearage":
-                assert api.decrypt_payload(body, session) == {"consNo": ACCOUNT}
-                obj = {"zlj": "68.00"}
+                number = api.decrypt_payload(body, session)["consNo"]
+                assert number in meters
+                obj = {"zlj": meters[number]["balance"]}
             elif path == "/ncgasApi/nbMeter/isNbMeter":
-                assert body["consNo"] in {ACCOUNT, SECOND_ACCOUNT}
+                assert body["consNo"] in {*meters, REGULAR_ACCOUNT}
                 assert request.headers["busyToken"] == "test-business-token"
                 return web.json_response(
                     {
                         "success": True,
-                        "obj": "true" if body["consNo"] == ACCOUNT else "false",
+                        "obj": "false" if body["consNo"] == REGULAR_ACCOUNT else "true",
                     }
                 )
             elif path == "/ncgasApi/nbMeter/gasMonthConsumptionList":
                 assert body == {
-                    "consNo": ACCOUNT,
+                    "consNo": body["consNo"],
                     "startTime": f"{today.year}-01-01 00:00:00",
                     "endTime": f"{today.year}-12-31 23:59:59",
                 }
-                amounts = {f"m{month:02}": "0" for month in range(1, 13)}
-                obj = [{"myear": str(today.year), **amounts, "m01": "418"}]
-                return web.json_response({"success": True, "obj": obj})
+                rows = dict(monthly)
+                if body["consNo"] == ACCOUNT:
+                    rows["m01"] = "418"
+                return web.json_response(
+                    {"success": True, "obj": [{"myear": str(today.year), **rows}]}
+                )
             else:
                 assert path == "/ncgasApi/nbMeter/gasDayConsumptionList"
-                assert body["consNo"] == ACCOUNT
+                number = body["consNo"]
+                assert number in meters
                 obj = [
                     {
                         "lastMeterReadDate": str(today),
                         "meterReadDate": f"{today} 06:00:00",
-                        "gasConsumption": "5",
-                        "thisReadNum": "25.2",
+                        "gasConsumption": meters[number]["usage"],
+                        "thisReadNum": meters[number]["total"],
                     }
                 ]
                 return web.json_response({"success": True, "obj": obj})
@@ -209,23 +189,35 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                 entry = result["result"]
                 assert entry.state is config_entries.ConfigEntryState.LOADED
                 poller = entry.runtime_data
-                values = poller.data[ACCOUNT]
-                assert values["balance"] == Decimal("56.00")
-                assert values["arrears"] == Decimal("3.22")
-                assert values["bill_amount"] == Decimal("21.00")
-                assert values["bill_date"] == date(2026, 12, 1)
-                assert values["meter_total"] == Decimal("25.2")
-                assert values["meter_balance"] == Decimal("68.00")
-                assert values["month_usage"] == 5
-                month_cost = Decimal("16.05" if today.month == 1 else "17.01")
-                year_cost = Decimal("16.05" if today.month == 1 else "1358.79")
-                assert values["yesterday_usage"] is None
+
+                # Only NB smart meters become devices; the regular meter is skipped.
                 assert set(poller.data) == {ACCOUNT, SECOND_ACCOUNT}
+
+                values = poller.data[ACCOUNT]
+                assert values["meter_balance"] == Decimal("68.00")
+                assert values["meter_total"] == Decimal("25.2")
+                assert values["month_usage"] == Decimal(5)
+                assert values["yesterday_usage"] is None
+                assert values["meter_read_at"].tzinfo is not None
+
+                expected = readings.estimated_costs(
+                    Decimal(5),
+                    [{"myear": str(today.year), **monthly, "m01": "418"}],
+                    today,
+                )
+                assert (
+                    values["estimated_month_cost"] == expected["estimated_month_cost"]
+                )
+                assert values["estimated_year_cost"] == expected["estimated_year_cost"]
+                assert values["estimated_month_cost"] == Decimal(
+                    "16.05" if today.month == 1 else "17.01"
+                )
+
                 devices = device_registry.async_get(hass)
                 entities = entity_registry.async_get(hass)
-                for number, balance, count in (
-                    (ACCOUNT, "56.00", 12),
-                    (SECOND_ACCOUNT, "92.00", 7),
+                for number, balance, total in (
+                    (ACCOUNT, "68.00", "25.2"),
+                    (SECOND_ACCOUNT, "92.00", "412.8"),
                 ):
                     device = devices.async_get_device(identifiers={("ncgas", number)})
                     assert device is not None
@@ -234,51 +226,50 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                     sensors = entity_registry.async_entries_for_device(
                         entities, device.id
                     )
-                    assert len(sensors) == count
+                    assert len(sensors) == SENSOR_COUNT
                     assert all(
                         sensor.unique_id.startswith(f"{number}_") for sensor in sensors
                     )
-                    balance_sensor = next(
-                        sensor
-                        for sensor in sensors
-                        if sensor.unique_id == f"{number}_balance"
-                    )
-                    assert Decimal(
-                        hass.states.get(balance_sensor.entity_id).state
-                    ) == Decimal(balance)
-                for key, expected in (
-                    ("estimated_month_cost", month_cost),
-                    ("estimated_year_cost", year_cost),
-                ):
-                    entity_id = entities.async_get_entity_id(
-                        "sensor", "ncgas", f"{ACCOUNT}_{key}"
-                    )
-                    state = hass.states.get(entity_id)
-                    assert state.attributes["unit_of_measurement"] == "CNY"
-                    assert Decimal(state.state) == expected
-                    assert (
-                        entities.async_get_entity_id(
-                            "sensor", "ncgas", f"{SECOND_ACCOUNT}_{key}"
+                    for key, expected_state in (
+                        ("meter_balance", Decimal(balance)),
+                        ("meter_total", Decimal(total)),
+                    ):
+                        entity_id = entities.async_get_entity_id(
+                            "sensor", "ncgas", f"{number}_{key}"
                         )
-                        is None
-                    )
-                regular_total = entities.async_get_entity_id(
-                    "sensor", "ncgas", f"{SECOND_ACCOUNT}_meter_total"
+                        state = hass.states.get(entity_id)
+                        assert state.attributes["unit_of_measurement"] in {
+                            "CNY",
+                            "m³",
+                        }
+                        assert Decimal(state.state) == expected_state
+
+                assert (
+                    devices.async_get_device(identifiers={("ncgas", REGULAR_ACCOUNT)})
+                    is None
                 )
-                assert Decimal(hass.states.get(regular_total).state) == Decimal("412.8")
-                regular_date = entities.async_get_entity_id(
-                    "sensor", "ncgas", f"{SECOND_ACCOUNT}_meter_read_date"
-                )
-                assert hass.states.get(regular_date).state == "2026-11-23"
-                assert len(hass.states.async_all("sensor")) == 19
+                assert len(hass.states.async_all("sensor")) == 2 * SENSOR_COUNT
                 assert logins == 2
+                # Billing history is no longer part of the refresh cycle.
+                assert "/api/micro/bill/ncBill" not in calls
+                assert "/api/readMeter/lastNum" not in calls
 
                 expire_next = True
                 await poller.async_refresh()
                 assert poller.last_update_success
                 assert logins == 3
-                assert calls.count("/api/micro/bill/ncBill") == 4
+                assert calls.count("/api/micro/bill/arrearage") == 4
                 assert await hass.config_entries.async_unload(entry.entry_id)
+
+                # Upgrading from a build that exposed billing sensors drops them.
+                registry = entity_registry.async_get(hass)
+                stale = registry.async_get_or_create(
+                    "sensor", "ncgas", f"{ACCOUNT}_balance", config_entry=entry
+                )
+                assert registry.async_get(stale.entity_id) is not None
+                assert await hass.config_entries.async_setup(entry.entry_id)
+                await hass.async_block_till_done()
+                assert registry.async_get(stale.entity_id) is None
             finally:
                 await hass.async_stop(force=True)
 

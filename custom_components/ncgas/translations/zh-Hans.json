@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "登录南昌燃气",
-        "description": "使用[南昌燃气微网厅](https://ncgas.qjcode.com/)的手机号和密码。集成会自动读取此账号已绑定的南昌燃气户号。",
+        "description": "使用[南昌燃气微网厅](https://ncgas.qjcode.com/)的手机号和密码。集成会自动读取此账号已绑定的 NB 智能燃气表。",
         "data": {"username": "手机号", "password": "密码"}
       },
       "reauth_confirm": {
@@ -15,7 +15,7 @@
     "error": {
       "invalid_auth": "南昌燃气微网厅拒绝了登录，请检查手机号和密码。",
       "cannot_connect": "无法完成南昌燃气微网厅的请求，请稍后重试。",
-      "no_accounts": "该账号尚未绑定南昌燃气户号，请先在[南昌燃气微网厅](https://ncgas.qjcode.com/)绑定。"
+      "no_accounts": "该账号尚未绑定支持用能分析的 NB 智能燃气表，请先在[南昌燃气微网厅](https://ncgas.qjcode.com/)绑定。"
     },
     "abort": {
       "already_configured": "此登录账号已添加。",
@@ -25,18 +25,12 @@
   },
   "entity": {
     "sensor": {
-      "balance": {"name": "账单结算余额"},
-      "arrears": {"name": "累计欠费"},
-      "bill_amount": {"name": "最近账单金额"},
-      "bill_date": {"name": "最近账单抄表日期"},
-      "bill_usage": {"name": "最近账单用气量"},
       "meter_balance": {"name": "智能表余额"},
       "month_usage": {"name": "本月用气量"},
       "yesterday_usage": {"name": "昨日用气量"},
       "estimated_month_cost": {"name": "本月预估燃气费"},
       "estimated_year_cost": {"name": "本年预估燃气费"},
       "meter_total": {"name": "燃气表累计读数"},
-      "meter_read_date": {"name": "上次抄表日期"},
       "meter_read_at": {"name": "燃气表抄表时间"}
     }
   }
