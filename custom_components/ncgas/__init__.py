@@ -14,9 +14,14 @@ REMOVED_KEYS = (
     "balance",
     "arrears",
     "bill_amount",
+    "bill_gas_charge",
+    "bill_average_price",
     "bill_date",
     "bill_usage",
     "meter_read_date",
+    "tier_1_price",
+    "tier_2_price",
+    "tier_3_price",
 )
 
 
