@@ -1,14 +1,16 @@
 # 南昌燃气 Home Assistant 集成
 
-使用南昌燃气服务平台的**手机号和密码**登录，自动发现该账号已绑定的南昌燃气户号，每个户号对应一个 Home Assistant 设备。集成每小时读取一次账单和用量。
+使用[南昌燃气微网厅](https://ncgas.qjcode.com/)的**手机号和密码**登录，自动发现该账号已绑定的南昌燃气户号，每个户号对应一个 Home Assistant 设备。集成每小时读取一次账单和用量。
 
 ## 安装
+
+[![在 Home Assistant 中添加南昌燃气](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=miloce&repository=ha-ncgas&category=integration)
 
 - **Home Assistant 2026.11 及以上**：在「设置 → 市场 → 从链接添加」输入 `https://github.com/miloce/ha-ncgas`，打开「南昌燃气」并安装。首次添加自定义仓库时，市场会要求连接 GitHub。
 - **Home Assistant 2024.12 至 2026.10**：在 HACS 的「自定义仓库」中添加同一地址，类别选择「集成」，然后下载「南昌燃气」。
 - **手动安装**：将仓库中的 `custom_components/ncgas` 目录放到 Home Assistant 配置目录下的 `custom_components` 中，然后重启 Home Assistant。
 
-按界面提示重启后，进入「设置 → 设备与服务 → 添加集成」，搜索 **南昌燃气**，填写手机号和密码。请先在南昌燃气服务平台绑定户号。
+按界面提示重启后，进入「设置 → 设备与服务 → 添加集成」，搜索 **南昌燃气**，填写手机号和密码。请先在南昌燃气微网厅绑定户号。
 
 ## 传感器
 
