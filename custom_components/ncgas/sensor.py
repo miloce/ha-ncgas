@@ -90,6 +90,11 @@ DESCRIPTIONS = (
         state_class=SensorStateClass.TOTAL_INCREASING,
     ),
     SensorEntityDescription(
+        key="meter_read_date",
+        translation_key="meter_read_date",
+        device_class=SensorDeviceClass.DATE,
+    ),
+    SensorEntityDescription(
         key="meter_read_at",
         translation_key="meter_read_at",
         device_class=SensorDeviceClass.TIMESTAMP,

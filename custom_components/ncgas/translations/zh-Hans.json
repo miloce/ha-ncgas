@@ -36,6 +36,7 @@
       "estimated_month_cost": {"name": "本月预估燃气费"},
       "estimated_year_cost": {"name": "本年预估燃气费"},
       "meter_total": {"name": "燃气表累计读数"},
+      "meter_read_date": {"name": "上次抄表日期"},
       "meter_read_at": {"name": "燃气表抄表时间"}
     }
   }

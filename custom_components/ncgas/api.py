@@ -248,6 +248,18 @@ class NcGasClient:
             "POST", "/api/micro/bill/arrearage", {"consNo": number}, encrypted=True
         )
 
+    async def last_meter_reading(self, number: str) -> dict:
+        """Read the last registered reading for a manually read meter."""
+        try:
+            reading = await self._request(
+                "POST", "/api/readMeter/lastNum", {"consNo": number}, encrypted=True
+            )
+        except SessionExpired:
+            raise
+        except PortalError:
+            return {}
+        return reading if isinstance(reading, dict) else {}
+
     async def monthly_meter_usage(self, number: str, year: int) -> list[dict]:
         """Read monthly amounts used as inputs for the cost estimate."""
         try:

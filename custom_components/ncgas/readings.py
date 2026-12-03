@@ -144,6 +144,9 @@ async def read_account(client: NcGasClient, number: str) -> dict[str, Reading]:
     if str(is_nb_meter).lower() not in {"true", "false"}:
         raise ValueError("Invalid meter type")
     if str(is_nb_meter).lower() == "false":
+        latest = await client.last_meter_reading(number)
+        readings["meter_total"] = _number(latest.get("lastMrNum"))
+        readings["meter_read_date"] = _date(latest.get("lastMrDate"))
         return readings
     meter_balance = await client.meter_balance(number)
     readings["meter_balance"] = _number(meter_balance.get("zlj"))

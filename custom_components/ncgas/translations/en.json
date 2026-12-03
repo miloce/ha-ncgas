@@ -36,6 +36,7 @@
       "estimated_month_cost": {"name": "Estimated gas cost this month"},
       "estimated_year_cost": {"name": "Estimated gas cost this year"},
       "meter_total": {"name": "Cumulative gas meter reading"},
+      "meter_read_date": {"name": "Last registered meter reading date"},
       "meter_read_at": {"name": "Last gas meter reading time"}
     }
   }

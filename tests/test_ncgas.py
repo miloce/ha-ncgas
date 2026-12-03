@@ -130,6 +130,10 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                         "resBillInfos": BILL["resBillInfos"],
                     }
                 )
+            elif path == "/api/readMeter/lastNum":
+                assert request.headers["token"] == "test-authenticated-token"
+                assert api.decrypt_payload(body, session) == {"consNo": SECOND_ACCOUNT}
+                obj = {"lastMrNum": "412.8", "lastMrDate": "2026-11-23"}
             elif path == "/api/micro/bill/arrearage":
                 assert api.decrypt_payload(body, session) == {"consNo": ACCOUNT}
                 obj = {"zlj": "68.00"}
@@ -221,7 +225,7 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                 entities = entity_registry.async_get(hass)
                 for number, balance, count in (
                     (ACCOUNT, "56.00", 12),
-                    (SECOND_ACCOUNT, "92.00", 5),
+                    (SECOND_ACCOUNT, "92.00", 7),
                 ):
                     device = devices.async_get_device(identifiers={("ncgas", number)})
                     assert device is not None
@@ -258,7 +262,15 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                         )
                         is None
                     )
-                assert len(hass.states.async_all("sensor")) == 17
+                regular_total = entities.async_get_entity_id(
+                    "sensor", "ncgas", f"{SECOND_ACCOUNT}_meter_total"
+                )
+                assert Decimal(hass.states.get(regular_total).state) == Decimal("412.8")
+                regular_date = entities.async_get_entity_id(
+                    "sensor", "ncgas", f"{SECOND_ACCOUNT}_meter_read_date"
+                )
+                assert hass.states.get(regular_date).state == "2026-11-23"
+                assert len(hass.states.async_all("sensor")) == 19
                 assert logins == 2
 
                 expire_next = True
