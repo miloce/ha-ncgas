@@ -1,0 +1,7 @@
+/南昌燃气接口/
+*.har
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.env

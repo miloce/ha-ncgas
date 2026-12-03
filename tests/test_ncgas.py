@@ -1,0 +1,206 @@
+"""Exercise the password flow against a synthetic portal using real HA helpers."""
+
+from asyncio import run
+from base64 import b64decode, b64encode
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+from shutil import copytree
+
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestServer
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    PublicFormat,
+    load_der_public_key,
+)
+from homeassistant import config_entries
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.ncgas import api, config_flow, coordinator, readings
+
+LOGIN = {CONF_USERNAME: "13900000000", CONF_PASSWORD: "test-only-password"}
+ACCOUNT = "00000001"
+BILL = {
+    "resConsFee": {
+        "lastBalance": "56.00",
+        "amt": "3.1",
+        "totalRcvblPenalty": "0.02",
+        "otherFee": "0.10",
+    },
+    "resBillInfos": [
+        {"readMeterDate": "2026-11-01", "totalAmt": "12.10", "gasNum": "4.1"},
+        {"readMeterDate": "2026-12-01", "totalAmt": "18.00", "gasNum": "6.0"},
+    ],
+}
+
+
+def _public_key(key):
+    return b64encode(
+        key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    ).decode()
+
+
+def test_password_flow_and_sensor_setup(monkeypatch, tmp_path):
+    async def scenario():
+        copytree(Path(api.__file__).parent, tmp_path / "custom_components" / "ncgas")
+        private_key = rsa.generate_private_key(65537, 1024)
+        client_key = None
+        logins = 0
+        expire_next = False
+        calls = []
+
+        async def portal(request):
+            nonlocal client_key, logins, expire_next
+            path = request.path
+            calls.append(path)
+            body = await request.json() if request.method == "POST" else {}
+            if path == "/api/sec/serverKey":
+                assert not request.headers["token"]
+                client_key = load_der_public_key(b64decode(body["key"]))
+                return web.json_response(
+                    {
+                        "success": True,
+                        "obj": {"key": "session-id", "data": _public_key(private_key)},
+                    }
+                )
+            if path == "/api/app/busyToken":
+                return web.json_response(
+                    {"success": True, "obj": "test-business-token"}
+                )
+            session = api.PortalSession(
+                private_key, client_key, "session-id", b"0123456789ABCDEF"
+            )
+            if path == "/api/login/doLoginByPwd":
+                assert request.headers["secret"] == "session-id"
+                assert request.headers["busyToken"] == "test-business-token"
+                login = api.decrypt_payload(body, session)
+                assert login["mobile"] == LOGIN[CONF_USERNAME]
+                assert login["wechatProId"] == ""
+                if login["password"] != LOGIN[CONF_PASSWORD]:
+                    return web.json_response(
+                        api.encrypt_payload({"success": False, "code": "999"}, session)
+                    )
+                logins += 1
+                obj = {"token": "test-authenticated-token"}
+            elif path == "/api/gascard/getDomainCarData":
+                assert request.headers["token"] == "test-authenticated-token"
+                if expire_next:
+                    expire_next = False
+                    return web.json_response({"success": False, "code": "120"})
+                assert api.decrypt_payload(body, session) == {}
+                obj = [
+                    {
+                        "datas": [
+                            {"consNo": ACCOUNT, "domainId": 30},
+                            {"consNo": "other-region", "domainId": 12},
+                        ]
+                    }
+                ]
+            elif path == "/api/micro/bill/ncBill":
+                assert request.headers["token"] == "test-authenticated-token"
+                assert api.decrypt_payload(body, session) == {"consNo": ACCOUNT}
+                obj = BILL
+            elif path == "/api/micro/bill/arrearage":
+                assert api.decrypt_payload(body, session) == {"consNo": ACCOUNT}
+                obj = {"zlj": "68.00"}
+            elif path == "/ncgasApi/nbMeter/isNbMeter":
+                assert body["consNo"] == ACCOUNT
+                assert request.headers["busyToken"] == "test-business-token"
+                return web.json_response({"success": True, "obj": "true"})
+            else:
+                assert path == "/ncgasApi/nbMeter/gasDayConsumptionList"
+                assert body["consNo"] == ACCOUNT
+                today = datetime.now(readings.PORTAL_TIMEZONE).date()
+                obj = [
+                    {
+                        "lastMeterReadDate": str(today),
+                        "meterReadDate": f"{today} 06:00:00",
+                        "gasConsumption": "0",
+                        "thisReadNum": "25.2",
+                    }
+                ]
+                return web.json_response({"success": True, "obj": obj})
+            return web.json_response(
+                api.encrypt_payload({"success": True, "obj": obj}, session)
+            )
+
+        app = web.Application()
+        app.router.add_route("*", "/{path:.*}", portal)
+        async with TestServer(app) as server, ClientSession() as session:
+            monkeypatch.setattr(api, "ORIGIN", str(server.make_url("/")).rstrip("/"))
+            monkeypatch.setattr(
+                config_flow, "async_get_clientsession", lambda _: session
+            )
+            monkeypatch.setattr(
+                coordinator, "async_get_clientsession", lambda _: session
+            )
+            hass = HomeAssistant(str(tmp_path))
+            hass.config_entries = config_entries.ConfigEntries(hass, {})
+            try:
+                await hass.config_entries.async_initialize()
+                form = await hass.config_entries.flow.async_init(
+                    "ncgas", context={"source": config_entries.SOURCE_USER}
+                )
+                assert form["type"] is FlowResultType.FORM
+                assert set(form["data_schema"].schema) == {CONF_USERNAME, CONF_PASSWORD}
+                rejected = await hass.config_entries.flow.async_configure(
+                    form["flow_id"], {**LOGIN, CONF_PASSWORD: "incorrect"}
+                )
+                assert rejected["errors"] == {"base": "invalid_auth"}
+                result = await hass.config_entries.flow.async_configure(
+                    form["flow_id"], LOGIN
+                )
+                assert result["type"] is FlowResultType.CREATE_ENTRY
+                await hass.async_block_till_done()
+                entry = result["result"]
+                assert entry.state is config_entries.ConfigEntryState.LOADED
+                poller = entry.runtime_data
+                values = poller.data[ACCOUNT]
+                assert values["balance"] == Decimal("56.00")
+                assert values["arrears"] == Decimal("3.22")
+                assert values["bill_amount"] == Decimal("18.00")
+                assert values["bill_date"] == date(2026, 12, 1)
+                assert values["meter_total"] == Decimal("25.2")
+                assert values["meter_balance"] == Decimal("68.00")
+                assert values["month_usage"] == 0
+                assert values["yesterday_usage"] is None
+                assert len(hass.states.async_all("sensor")) == 10
+                assert logins == 2
+
+                expire_next = True
+                await poller.async_refresh()
+                assert poller.last_update_success
+                assert logins == 3
+                assert calls.count("/api/micro/bill/ncBill") == 2
+                assert await hass.config_entries.async_unload(entry.entry_id)
+            finally:
+                await hass.async_stop(force=True)
+
+    run(scenario())
+
+
+def test_meter_assigns_usage_to_interval_start_at_month_boundary():
+    result = readings.meter_readings(
+        [
+            {
+                "lastMeterReadDate": "2026-11-30",
+                "meterReadDate": "2026-12-01 00:15:00",
+                "gasConsumption": "1.5",
+                "thisReadNum": "15.5",
+            },
+            {
+                "lastMeterReadDate": "2026-12-01",
+                "meterReadDate": "2026-12-02 00:00:00",
+                "gasConsumption": "0",
+                "thisReadNum": "15.5",
+            },
+        ],
+        date(2026, 12, 1),
+    )
+    assert result["month_usage"] == 0
+    assert result["yesterday_usage"] == Decimal("1.5")
+    assert result["meter_read_at"] == datetime(2026, 12, 1, 16, tzinfo=UTC)

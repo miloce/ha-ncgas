@@ -1,0 +1,11 @@
+{
+  "domain": "ncgas",
+  "name": "南昌燃气",
+  "codeowners": ["@miloce"],
+  "config_flow": true,
+  "documentation": "https://github.com/miloce/ha-ncgas",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/miloce/ha-ncgas/issues",
+  "version": "0.1.0"
+}
