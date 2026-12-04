@@ -46,7 +46,7 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
         private_key = rsa.generate_private_key(65537, 1024)
         client_key = None
         logins = 0
-        expire_next = False
+        stale_next = False
         calls = []
         today = datetime.now(readings.PORTAL_TIMEZONE).date()
         monthly = {f"m{month:02}": "0" for month in range(1, 13)}
@@ -56,7 +56,7 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
         }
 
         async def portal(request):
-            nonlocal client_key, logins, expire_next
+            nonlocal client_key, logins, stale_next
             path = request.path
             calls.append(path)
             body = await request.json() if request.method == "POST" else {}
@@ -90,9 +90,16 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                 obj = {"token": "test-authenticated-token"}
             elif path == "/api/gascard/getDomainCarData":
                 assert request.headers["token"] == "test-authenticated-token"
-                if expire_next:
-                    expire_next = False
-                    return web.json_response({"success": False, "code": "120"})
+                if stale_next:
+                    stale_next = False
+                    # The portal answers a dead key-exchange session with 999.
+                    return web.json_response(
+                        {
+                            "success": False,
+                            "code": "999",
+                            "msg": "网络不给力，请稍后重试",
+                        }
+                    )
                 assert api.decrypt_payload(body, session) == {}
                 obj = [
                     {
@@ -254,7 +261,7 @@ def test_password_flow_and_multiple_bound_accounts(monkeypatch, tmp_path):
                 assert "/api/micro/bill/ncBill" not in calls
                 assert "/api/readMeter/lastNum" not in calls
 
-                expire_next = True
+                stale_next = True
                 await poller.async_refresh()
                 assert poller.last_update_success
                 assert logins == 3

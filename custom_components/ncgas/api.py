@@ -18,7 +18,6 @@ from .readings import Reading, read_smart_meter
 
 ORIGIN = "https://ncgas.qjcode.com"
 TIMEOUT = ClientTimeout(total=20)
-SESSION_CODES = {"110", "120", "401"}
 
 
 class PortalError(Exception):
@@ -27,10 +26,6 @@ class PortalError(Exception):
 
 class InvalidAuth(PortalError):
     """The portal refused the supplied credentials."""
-
-
-class SessionExpired(PortalError):
-    """The portal needs a new authenticated session."""
 
 
 @dataclass
@@ -116,8 +111,6 @@ class NcGasClient:
                 timeout=TIMEOUT,
                 allow_redirects=False,
             ) as response:
-                if response.status in (401, 403) and session and session.token:
-                    raise SessionExpired("Portal session expired")
                 if response.status != 200:
                     raise PortalError(f"HTTP {response.status} from {path}")
                 result = await response.json()
@@ -128,8 +121,6 @@ class NcGasClient:
                     raise ValueError("Missing session keys")
                 result = decrypt_payload(result, session)
             code = str(result.get("code", ""))
-            if code in SESSION_CODES:
-                raise SessionExpired("Portal session expired")
             if result.get("success") is True or code in {"0", "200"}:
                 return result.get("obj")
             if login and result.get("success") is False and code:
@@ -230,10 +221,12 @@ class NcGasClient:
         return bool(await self._smart_meter_numbers())
 
     async def fetch(self) -> dict[str, dict[str, Reading]]:
-        """Read the bound accounts, renewing an expired login once."""
+        """Read the meters, renewing a stale portal session once."""
         try:
             return await self._fetch()
-        except SessionExpired:
+        except InvalidAuth:
+            raise
+        except PortalError:
             self._session = None
             return await self._fetch()
 
@@ -260,8 +253,6 @@ class NcGasClient:
                 startTime=f"{year}-01-01 00:00:00",
                 endTime=f"{year}-12-31 23:59:59",
             )
-        except SessionExpired:
-            raise
         except PortalError:
             return []
         return rows if isinstance(rows, list) else []
