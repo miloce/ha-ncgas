@@ -38,3 +38,7 @@
 Home Assistant 在配置条目中保存登录信息，供周期刷新和会话续期使用。请妥善保管 Home Assistant 的配置及备份。
 
 集成结构参考了 [国家电网](https://github.com/tiejiang29/state_grid) 和 [华润燃气](https://github.com/C3H3-AI/ha-crcgas)。
+
+## 许可证
+
+本仓库自行编写的代码和文档以 [MIT](LICENSE) 许可证发布。南昌燃气的品牌标识归其权利人所有。
